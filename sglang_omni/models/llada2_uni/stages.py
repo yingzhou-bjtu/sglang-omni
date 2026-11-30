@@ -166,24 +166,23 @@ def create_sglang_dllm_thinker_executor_from_config(
     concrete_device = resolve_concrete_device(device, gpu_id)
     resolved_gpu_id = concrete_device.index or 0
 
-    attention_backend = (
-        "triton"
-        if concrete_device.type == "musa" and not has_llada2_flashinfer_attention()
-        else "flashinfer"
+    requires_dense_flashinfer = (
+        concrete_device.type == "musa" or dllm_algorithm == "LowConfidenceCFG"
     )
+    if requires_dense_flashinfer and not has_llada2_flashinfer_attention():
+        raise RuntimeError(
+            "LLaDA2 on MUSA and LowConfidenceCFG require FlashInfer dense "
+            "attention (flashinfer.prefill and flashinfer.cascade)"
+        )
+    else:
+        pass
+    attention_backend = "flashinfer"
     overrides: dict[str, object] = {
         "attention_backend": attention_backend,
         "disable_cuda_graph": True,
         "sampling_backend": "pytorch",
     }
     if dllm_algorithm == "LowConfidenceCFG":
-        if not has_llada2_flashinfer_attention():
-            raise RuntimeError(
-                "LowConfidenceCFG requires FlashInfer dense attention "
-                "(flashinfer.prefill and flashinfer.cascade)"
-            )
-        else:
-            pass
         register_llada2_uni_cfg()
         overrides["attention_backend"] = "llada2_uni_cfg_flashinfer"
         overrides["dllm_fdfo"] = False
