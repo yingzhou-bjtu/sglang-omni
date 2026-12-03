@@ -34,11 +34,16 @@ export function base64ToBytes(encoded) {
   return bytes;
 }
 
+// The server sums chunk durations; the player divides its sample count once. 0.01 ms is less than a 24 kHz sample.
+function hasPlayedPoint(audioMs, playedMs) {
+  return audioMs <= playedMs + 0.01;
+}
+
 // How much of a reply's text the listener has heard: the largest text_end whose audio ends by playedMs.
 export function heardTextEnd(progress, playedMs) {
   let textEnd = 0;
   for (const point of progress) {
-    if (point.audioMs <= playedMs) textEnd = Math.max(textEnd, point.textEnd);
+    if (hasPlayedPoint(point.audioMs, playedMs)) textEnd = Math.max(textEnd, point.textEnd);
   }
   return textEnd;
 }
@@ -71,8 +76,9 @@ export function playingTextEnd(text, progress, playedMs) {
   let start = { textEnd: 0, audioMs: 0 };
   let next = null;
   for (const point of progress) {
-    if (point.audioMs <= playedMs && point.textEnd > start.textEnd) start = point;
-    else if (point.audioMs > playedMs && point.textEnd > start.textEnd && (next === null || point.textEnd < next.textEnd)) next = point;
+    if (hasPlayedPoint(point.audioMs, playedMs)) {
+      if (point.textEnd > start.textEnd) start = point;
+    } else if (point.textEnd > start.textEnd && (next === null || point.textEnd < next.textEnd)) next = point;
   }
   const startUnits = codeUnitOffset(text, start.textEnd);
   if (next === null || next.aligned || next.textEnd <= start.textEnd) return startUnits;
@@ -203,16 +209,16 @@ export class DuplexSession {
   // reply cut before or inside its block never shows it. A block the reply left open ends with the reply once it
   // has completed.
   get screen() {
-    if (!this.skipsScreenBlocks) return "";
     for (const reply of [...this.replies.values()].reverse()) {
+      if (reply.screen) return reply.screen;
+      if (!this.skipsScreenBlocks) continue;
       const cut = (reply.status !== null && reply.status !== "completed") || reply.stopped;
       let reachedEnd;
       if (cut && reply.keptEnd !== null) {
         reachedEnd = reply.keptEnd;
       } else {
         // note (Haoling Pu): the caption estimates timing between two points, so the card waits for a point that has played.
-        // note (Haoling Pu): the server sums audio_ms chunk by chunk and the player divides its sample count once, so a reply's last point can sit a rounding error, about 1e-11 ms, past the played ms; 0.01 ms is under one 24 kHz sample.
-        reachedEnd = heardTextEnd(reply.progress, reply.playedMs + 0.01);
+        reachedEnd = heardTextEnd(reply.progress, reply.playedMs);
       }
       const reached = codeUnitOffset(reply.text, reachedEnd);
       // note (Haoling Pu): the server reports a progress point at each line of a block, so a block is matched in the whole text, not in the played prefix, where a block cut short would match as one ending there.
@@ -454,6 +460,14 @@ export class DuplexSession {
           this.advanceCaption(reply);
         }
         this.emit("progress", event.response_id);
+        break;
+      }
+      case "sglang.response.screen": {
+        const reply = this.reply(event.response_id);
+        if (reply && !reply.stopped && reply.status === null) {
+          reply.screen = event.text;
+          this.emit("progress", event.response_id);
+        }
         break;
       }
       case "sglang.response.heard": {
