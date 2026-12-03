@@ -48,8 +48,10 @@ separate environment and add `--alignment-url http://127.0.0.1:8010
 --min-cjk-clause-chars 6` to the speech profile command. With forced
 alignment, the client uses aligned boundaries as they arrive. Until those
 boundaries arrive, the client can use the short-span timing estimate.
-The playground holds initial audio for at most 500 ms waiting for a
-timing anchor.
+On this profile the caption gate holds the initial PCM for up to 150 ms
+waiting for a timing anchor. Separately, `JITTER_MS = 300` is the amount of
+queued PCM the playback worklet needs to start or resume after an underrun.
+A completed reply can flush a shorter tail. Neither gate waits for ASR.
 
 Use `--prefetch-next` to enable the optional one-span lookahead. Compare
 with the same profile and this flag omitted. Run the same two WAVs and
@@ -66,7 +68,7 @@ Median time from end of user speech to first PCM was 5.58 s with a common
 threshold and 4.64 s with the shorter opening threshold. Median time
 from first PCM to the first aligned anchor was 1.85 s and 1.61 s,
 respectively. Generated spans vary between runs. Both anchor medians
-exceeded the browser's 500 ms hold, so initial highlighting may still
+exceeded the 500 ms hold used in that experiment, so initial highlighting could
 start after audio.
 
 A Chromium replay of the deployed shorter-opening variant displayed text
@@ -76,3 +78,30 @@ by 1.30 s. The browser received 50 forced-aligned anchors and completed
 the story. The initial highlight still lagged because its timing arrived
 after playback had started. These are browser event times and model
 alignment outputs, rather than human-labeled acoustic timing errors.
+
+With a prefix-caching chat server that accepts zero output tokens,
+`--prefill-history` sends the committed conversation when the user's speech
+ends. The final transcript still starts the only request that generates an
+answer. This option is independent of TTS span prefetch and forced alignment.
+
+### Compare streaming speech services
+
+Run the following once per endpoint, using the same text, reference WAV and
+reference transcript. The models can run sequentially on the same card.
+The client requests 24 kHz PCM from both services, checks the returned audio
+and saves a WAV for listening. The timings are client observations, not an
+audio quality score. Use fresh output paths.
+
+```bash
+python -m benchmarks.tts_serving.speech_sample --url "$QWEN_SPEECH_URL" \
+  --model "$QWEN_MODEL" --text "$TEXT" --reference-wav "$REF_WAV" \
+  --reference-text "$REF_TEXT" --output qwen.wav
+python -m benchmarks.tts_serving.speech_sample --url "$DRAMA_SPEECH_URL" \
+  --model "$DRAMA_MODEL" --text "$TEXT" --reference-wav "$REF_WAV" \
+  --reference-text "$REF_TEXT" --output drama.wav
+```
+
+Both URLs must point to `/v1/audio/speech`. Follow the
+[Qwen3-TTS](../../../docs/cookbook/qwen3_tts.md) and
+[Drama 3](../../../docs/cookbook/fishaudio_drama3.md) cookbooks to serve
+checkpoints you are authorized to use.
