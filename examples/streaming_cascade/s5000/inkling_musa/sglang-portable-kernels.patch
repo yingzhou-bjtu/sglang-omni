@@ -1,0 +1,101 @@
+diff --git a/python/sglang/kernels/ops/attention/inkling2_attn_prologue.py b/python/sglang/kernels/ops/attention/inkling2_attn_prologue.py
+index 2d4bac50..98f836dd 100644
+--- a/python/sglang/kernels/ops/attention/inkling2_attn_prologue.py
++++ b/python/sglang/kernels/ops/attention/inkling2_attn_prologue.py
+@@ -5,17 +5,17 @@ from triton.language.extra import libdevice
+
+ from sglang.kernels.jit.utils import cache_once, is_arch_support_pdl, load_jit
+ from sglang.kernels.numerics import rsqrt_approx_f32
+-from sglang.srt.utils import is_hip
++from sglang.srt.utils import is_hip, is_musa
+
+ REL_WORKERS = 4
+
+-_is_hip = is_hip()
+-_IS_HIP = tl.constexpr(_is_hip)
++_use_portable_prologue = is_hip() or is_musa()
++_USE_PORTABLE_RSQRT = tl.constexpr(_use_portable_prologue)
+
+
+ @triton.jit
+ def _rsqrt_approx(x):
+-    if _IS_HIP:
++    if _USE_PORTABLE_RSQRT:
+         return tl.math.rsqrt(x)
+     else:
+         return rsqrt_approx_f32(x)
+@@ -681,7 +681,7 @@ def _cuda_prologue(
+     (else decode, with track = (track_mask, track_indices) or None); False when
+     unsupported. With shear = (seqlens_k, window_left, left_pad), verify writes
+     the rel rows sheared as FA4's ShearingBias would."""
+-    if _is_hip:
++    if _use_portable_prologue:
+         return False
+     q, k, v, rel = outputs
+     decode = windows is None
+diff --git a/python/sglang/kernels/ops/mamba/inkling2_sconv.py b/python/sglang/kernels/ops/mamba/inkling2_sconv.py
+index 57d00609..7c118b06 100644
+--- a/python/sglang/kernels/ops/mamba/inkling2_sconv.py
++++ b/python/sglang/kernels/ops/mamba/inkling2_sconv.py
+@@ -3,7 +3,7 @@ import triton
+ import triton.language as tl
+
+ from sglang.kernels.jit.utils import cache_once, is_arch_support_pdl, load_jit
+-from sglang.srt.utils import is_hip
++from sglang.srt.utils import is_hip, is_musa
+
+ _is_hip = is_hip()
+
+@@ -100,7 +100,7 @@ def _sconv_kernel(
+         lag = tap if DYNAMIC else W - 1 - tap
+         src = row - lag
+         from_x = src >= bos
+-        if TOP_K and (DECODE or lag == 0):
++        if (TOP_K != 0) and (DECODE or lag == 0):
+             value = current
+         elif TOP_K:
+             gathered = tl.zeros([BLOCK], dtype=tl.float32)
+@@ -126,20 +126,20 @@ def _sconv_kernel(
+             other=0,
+         ).to(tl.float32)
+         value = tl.where(from_x, value, prefix)
+-        if WINDOW and lag < W - 1:
+-            # save_intermediate_conv_windows: raw inputs, cache read for every
+-            # pooled row (padding rows included).
+-            in_pool = tl.load(Mask + seq) != 0
+-            raw_prefix = tl.load(
+-                Cache + slot * SC0 + (src - bos + W - 1) * SC1 + col * SC2,
+-                valid & ~from_x & in_pool,
+-                other=0,
+-            ).to(tl.float32)
+-            tl.store(
+-                Window + seq * SWB + (row - bos) * SWT + (W - 2 - lag) * SWW + col,
+-                tl.where(from_x, value, raw_prefix),
+-                valid & in_pool,
+-            )
++        if WINDOW:
++            if lag < W - 1:
++                # A specialization with no Window pointer must not lower its addresses.
++                in_pool = tl.load(Mask + seq) != 0
++                raw_prefix = tl.load(
++                    Cache + slot * SC0 + (src - bos + W - 1) * SC1 + col * SC2,
++                    valid & ~from_x & in_pool,
++                    other=0,
++                ).to(tl.float32)
++                tl.store(
++                    Window + seq * SWB + (row - bos) * SWT + (W - 2 - lag) * SWW + col,
++                    tl.where(from_x, value, raw_prefix),
++                    valid & in_pool,
++                )
+         if DYNAMIC:
+             dyn = tl.load(
+                 Dynamic + row * (D // HEAD_DIM) * W + (col // HEAD_DIM) * W + lag,
+@@ -331,7 +331,7 @@ def _cuda_sconv(
+     """_sconv_kernel in CUDA; False when an operand layout or dtype is unsupported.
+     FP32 x only in the routed epilogue, and with top-k rows only under round_bf16
+     (the CUDA gather rounds the sum to bf16)."""
+-    if _is_hip:
++    if _is_hip or is_musa():
+         return False
+     rows, d = (attention if attention is not None else x).shape
+     ints = (
