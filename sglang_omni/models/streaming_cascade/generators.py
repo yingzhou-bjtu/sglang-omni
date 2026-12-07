@@ -196,8 +196,10 @@ class OpenAIChatGenerator(Replier):
                 else:
                     pass
             elif chunk.format == MESSAGES:
-                if prefill is not None and not prefill.done():
+                if prefill is not None:
                     prefill.cancel()
+                    await asyncio.gather(prefill, return_exceptions=True)
+                    prefill = None
                 else:
                     pass
                 await replies.finish()

@@ -3635,6 +3635,7 @@ async def test_history_prefill_overlaps_transcription_and_never_owns_the_reply(
     prefill_started = asyncio.Event()
     prefill_closed = asyncio.Event()
     prompts = []
+    order = []
 
     async def transcribe(request):
         asr_started.set()
@@ -3654,7 +3655,9 @@ async def test_history_prefill_overlaps_transcription_and_never_owns_the_reply(
                     return httpx.Response(200, json={"choices": []})
             finally:
                 prefill_closed.set()
+                order.append("prefill")
         else:
+            order.append("reply")
             return httpx.Response(
                 200,
                 text='data: {"choices":[{"delta":{"content":"New answer."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
@@ -3702,6 +3705,7 @@ async def test_history_prefill_overlaps_transcription_and_never_owns_the_reply(
         chunk.payload["text"] for chunk in outputs if chunk.format == TEXT_DELTA
     ] == ["New answer."]
     assert [chunk.turn for chunk in outputs if control_type(chunk) == TURN_DONE] == [1]
+    assert order.index("prefill") < order.index("reply")
 
 
 @pytest.mark.asyncio
