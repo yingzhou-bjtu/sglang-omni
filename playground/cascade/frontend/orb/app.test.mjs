@@ -12,9 +12,19 @@ const appSource = readFileSync(new URL("./app.js", import.meta.url), "utf8").rep
 const settingsSource = readFileSync(new URL("../../../realtime/frontend/orb/settings.js", import.meta.url), "utf8");
 const pageSource = readFileSync(new URL("./index.html", import.meta.url), "utf8");
 
+test("playback jitter is opt-in per URL and keeps the 300 ms default", () => {
+  const { run } = createApp({ microphone: true });
+  assert.equal(run('playbackJitterMs("")'), 300);
+  assert.equal(run('playbackJitterMs("?jitter_ms=80")'), 80);
+  assert.equal(run('playbackJitterMs("?jitter_ms=0")'), 0);
+  assert.equal(run('playbackJitterMs("?jitter_ms=-1")'), 300);
+  assert.equal(run('playbackJitterMs("?jitter_ms=bad")'), 300);
+  assert.equal(run('playbackJitterMs("?jitter_ms=2001")'), 300);
+});
+
 // The page with a settings panel that answers the given session options; locks records what the page asked the panel to lock
 // and panelOptions what it constructed the panel with.
-function createApp(sessionOptions) {
+function createApp(sessionOptions, search = "") {
   const sockets = [];
   const posted = [];
   const locks = [];
@@ -31,7 +41,7 @@ function createApp(sessionOptions) {
     VideoFrameView,
     jpegFrameRenderer,
     window: { DEMO_WS_URL: "ws://localhost/v1/realtime", addEventListener() {} },
-    location: { search: "" },
+    location: { search },
     URLSearchParams,
     performance: { now: () => clock.ms },
     navigator: { mediaDevices: { getUserMedia: async () => { throw new Error("No microphone in playback test"); } } },
