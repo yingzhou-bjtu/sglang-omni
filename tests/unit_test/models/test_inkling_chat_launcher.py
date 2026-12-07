@@ -1,6 +1,11 @@
+import json
 import os
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
+import yaml
 
 SCRIPT = (
     Path(__file__).resolve().parents[3]
@@ -30,3 +35,35 @@ def test_musa_serve_preserves_checkpoint_and_speculation_arguments(tmp_path):
         capture_output=True,
     )
     assert result.stdout.decode().split("\0") == [*args, ""]
+
+
+@pytest.mark.parametrize("mode", ["speech", "tool"])
+@pytest.mark.parametrize("identify_by", ["checkpoint", "name", "qwen"])
+def test_qwen_profile_only_renders_compatible_chat(tmp_path, mode, identify_by):
+    model_name = (
+        "thinkingmachines/Inkling-2-Mini" if identify_by == "name" else "local-chat"
+    )
+    architecture = (
+        "Inkling2LoopForConditionalGeneration"
+        if identify_by == "checkpoint"
+        else "Qwen3ForCausalLM"
+    )
+    (tmp_path / "config.json").write_text(json.dumps({"architectures": [architecture]}))
+    output = tmp_path / "launch.yaml"
+    renderer = SCRIPT.parent / "s5000" / "render_profile.py"
+    command = [sys.executable, str(renderer), mode, "--chat-model-name", model_name]
+    for service in ("chat", "asr", "tts"):
+        command.extend([f"--{service}", str(tmp_path)])
+    result = subprocess.run(
+        [*command, "--output", str(output)], capture_output=True, text=True
+    )
+    if identify_by == "qwen":
+        assert result.returncode == 0, result.stderr
+        assert (
+            yaml.safe_load(output.read_text())["session_nodes"]["llm"]["model"]
+            == model_name
+        )
+    else:
+        assert result.returncode == 2
+        assert "inkling_chat_service.sh" in result.stderr
+        assert not output.exists()
