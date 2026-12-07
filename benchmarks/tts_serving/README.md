@@ -311,6 +311,27 @@ as written, so it must be a value the served model accepts (Qwen3-TTS takes
 fields. `score_wer` starts its own ASR server unless `--use-existing-server`
 is given, and writes one `wer_<lang>` directory per language.
 
+## Paired Listening Sample
+
+`speech_sample` records one streamed 24 kHz PCM response as a WAV file and
+prints first-PCM latency, audio duration and real-time factor. Run it once
+against each comparison endpoint with the same text and reference recording,
+then listen to the two WAV files side by side. The tool rejects empty, partial
+and wrong-sample-rate audio and never overwrites an existing sample.
+
+```bash
+python -m benchmarks.tts_serving.speech_sample \
+    --url http://127.0.0.1:8005/v1/audio/speech \
+    --model Qwen/Qwen3-TTS-12Hz-1.7B-Base \
+    --text 'The morning train leaves at nine.' \
+    --reference-wav examples/streaming_cascade/voices/vivian.wav \
+    --reference-text 'Hi there, it is nice to meet you, and I am happy to help with whatever you need today.' \
+    --output qwen3-tts.wav
+```
+
+Repeat with the second endpoint, model and output path. Keep the reference
+input identical when comparing listening quality or latency.
+
 ## Results
 
 The output directory contains:
