@@ -1,0 +1,45 @@
+diff --git a/python/sglang/srt/models/inkling_common/inkling2_moe.py b/python/sglang/srt/models/inkling_common/inkling2_moe.py
+index 56f433ce..92ccd76a 100644
+--- a/python/sglang/srt/models/inkling_common/inkling2_moe.py
++++ b/python/sglang/srt/models/inkling_common/inkling2_moe.py
+@@ -1094,6 +1094,40 @@ class Inkling2Experts(nn.Module):
+     def _bf16_matmul(self, name, x, metadata, block_offsets):
+         weight = getattr(self, name + "_weight")
+         counts, offsets, schedule = metadata
++        if (
++            x.device.type == "musa"
++            and self.ep_size == self.tp_size == 1
++            and x.dtype == weight.dtype == torch.bfloat16
++            and weight.is_contiguous()
++            and weight.shape[1] % 128 == weight.shape[2] % 128 == 0
++        ):
++            from mate.deep_gemm import m_grouped_bf16_gemm_nt_contiguous
++
++            rows, experts = x.shape[0], weight.shape[0]
++            if not rows:
++                return x.new_empty((0, weight.shape[1]))
++            # Every 128-row tile must belong to a single expert. Reserve a
++            # shape-only upper bound and recompute live row offsets on replay.
++            align = 128
++            sizes = counts.to(torch.int64)
++            groups = torch.repeat_interleave(
++                torch.arange(experts, device=x.device, dtype=torch.int32),
++                sizes,
++                output_size=rows,
++            )
++            pad = (-sizes) % align
++            shifts = pad.cumsum(0) - pad
++            slots = torch.arange(rows, device=x.device) + shifts[groups.long()]
++            capacity = (rows + (align - 1) * min(rows, experts)) // align * align
++            packed = x.new_zeros((capacity, x.shape[1]))
++            packed.index_copy_(0, slots, x)
++            tile_groups = groups.new_full((capacity,), -1)
++            tile_groups.index_copy_(0, slots, groups)
++            out = x.new_empty((capacity, weight.shape[1]))
++            m_grouped_bf16_gemm_nt_contiguous(
++                packed, weight, out, tile_groups, alignment_m=align
++            )
++            return out.index_select(0, slots)
+         return grouped_gemm_triton(
+             x,
+             weight,
