@@ -22,7 +22,6 @@ from sglang_omni.proto.streams import (
     PCM16,
     PCM_F32,
     SESSION_CONTROL,
-    SPEECH_TEXT_COMPLETE,
     TEXT,
     TEXT_DELTA,
     TRANSCRIPT,
@@ -373,6 +372,14 @@ async def replying(
                 pass
 
 
+async def texts(inputs: AsyncIterator[TimedChunk]) -> AsyncIterator[str]:
+    async for chunk in inputs:
+        if chunk.format != TEXT_DELTA or not isinstance(chunk.payload, dict):
+            raise ValueError("expected text delta chunks")
+        else:
+            yield str(chunk.payload["text"])
+
+
 def first_sentence_end(text: str, is_complete: bool) -> int | None:
     """Where the first sentence of `text` ends: after a whole word with terminal punctuation, after a run of CJK terminal punctuation that something follows, at the end of a line, or at the end of a complete text; None while it may still grow."""
     ends = [len(text)] if is_complete else []
@@ -444,18 +451,10 @@ async def sentences(
 ) -> AsyncIterator[tuple[str, bool]]:
     """The reply text cut into the spans sent to speech, each with its own spacing so the spans join back to the text, and whether the span ends its sentence rather than at a cut by max_words."""
     pending = ""
-    async for chunk in inputs:
-        if chunk.format != TEXT_DELTA or not isinstance(chunk.payload, dict):
-            raise ValueError("expected text delta chunks")
-        else:
-            pending += str(chunk.payload["text"])
-        is_complete = chunk.payload.get(SPEECH_TEXT_COMPLETE) is True
-        while (
-            pending
-            and (end := sentence_end(pending, max_words, is_complete=is_complete))
-            is not None
-        ):
-            yield pending[:end], end == first_sentence_end(pending, is_complete)
+    async for text in texts(inputs):
+        pending += text
+        while (end := sentence_end(pending, max_words)) is not None:
+            yield pending[:end], end == first_sentence_end(pending, False)
             pending = pending[end:]
     while pending:
         end = sentence_end(pending, max_words, is_complete=True)
