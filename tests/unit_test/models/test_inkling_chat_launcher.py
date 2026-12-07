@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from sglang_omni.config.manager import ConfigManager
+
 SCRIPT = (
     Path(__file__).resolve().parents[3]
     / "examples/streaming_cascade/inkling_chat_service.sh"
@@ -59,6 +61,8 @@ def test_qwen_profile_only_renders_compatible_chat(tmp_path, mode, identify_by):
     )
     if identify_by == "qwen":
         assert result.returncode == 0, result.stderr
+        graph = ConfigManager.from_file(str(output)).config.component_graph()
+        assert graph.node("llm").component.model == model_name
         assert (
             yaml.safe_load(output.read_text())["session_nodes"]["llm"]["model"]
             == model_name
