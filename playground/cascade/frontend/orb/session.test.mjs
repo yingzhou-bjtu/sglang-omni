@@ -41,6 +41,16 @@ test("a playing caption advances through Chinese without spaces", () => {
   assert.ok(end > 0 && end < 7, `heard ${text.slice(0, end)}`);
 });
 
+test("audio underruns retain their reply and playback position", () => {
+  const { session } = openSession();
+  session.underrun("resp_0", 450);
+  session.underrun("resp_0", 900);
+  assert.deepEqual(session.playbackUnderruns, [
+    { responseId: "resp_0", playedMs: 450 },
+    { responseId: "resp_0", playedMs: 900 },
+  ]);
+});
+
 test("a cut reply's caption stays where it stopped until the server reports what it kept", () => {
   const { session } = openSession("One, two, three.", [{ textEnd: 16, audioMs: 1600 }]);
   session.played("resp_0", 900, false);
