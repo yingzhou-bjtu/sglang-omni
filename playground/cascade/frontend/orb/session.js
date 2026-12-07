@@ -168,8 +168,9 @@ export class DuplexSession {
   // reply cut before or inside its block never shows it. A block the reply left open ends with the reply once it
   // has completed.
   get screen() {
-    if (!this.skipsScreenBlocks) return "";
     for (const reply of [...this.replies.values()].reverse()) {
+      if (reply.screen) return reply.screen;
+      if (!this.skipsScreenBlocks) continue;
       const cut = (reply.status !== null && reply.status !== "completed") || reply.stopped;
       let reachedEnd;
       if (cut && reply.keptEnd !== null) {
@@ -378,7 +379,7 @@ export class DuplexSession {
       case "response.created":
         this.responseOpen = true;
         this.responseId = (event.response && event.response.id) || null;
-        this.replies.set(this.responseId, { text: "", itemId: null, progress: [], playedMs: 0, stopped: false, status: null, keptEnd: null });
+        this.replies.set(this.responseId, { text: "", screen: "", itemId: null, progress: [], playedMs: 0, stopped: false, status: null, keptEnd: null });
         this.lastReplyId = this.responseId;
         if (this.replies.size > MAX_REPLIES_KEPT) this.replies.delete(this.replies.keys().next().value);
         this.emit("response", { open: true, id: this.responseId });
@@ -402,6 +403,14 @@ export class DuplexSession {
         const reply = this.reply(event.response_id);
         if (reply) reply.progress.push({ textEnd: event.text_end, audioMs: event.audio_ms });
         this.emit("progress", event.response_id);
+        break;
+      }
+      case "sglang.response.screen": {
+        const reply = this.reply(event.response_id);
+        if (reply && !reply.stopped && reply.status === null) {
+          reply.screen = event.text;
+          this.emit("progress", event.response_id);
+        }
         break;
       }
       case "sglang.response.heard": {

@@ -212,6 +212,18 @@ function captionWords(session, responseId) {
   return { heard: heard.replace(/\s+/g, " ").trim(), pending: pending.replace(/\s+/g, " ").trim() };
 }
 
+test("a speech tool card is independent of its audio caption and playback offsets", () => {
+  const { session } = openSession("Hello.", [{ textEnd: 6, audioMs: 500 }]);
+  session.handle({ type: "sglang.response.screen", response_id: "resp_0", text: "Full details." });
+  assert.equal(session.screen, "Full details.");
+  assert.deepEqual(session.captionParts("resp_0"), { heard: "", pending: "Hello." });
+  session.played("resp_0", 500, false);
+  assert.deepEqual(session.captionParts("resp_0"), { heard: "Hello.", pending: "" });
+  session.handle({ type: "response.done", response: { id: "resp_0", status: "completed" } });
+  session.handle({ type: "sglang.response.screen", response_id: "resp_0", text: "Late." });
+  assert.equal(session.screen, "Full details.");
+});
+
 test("a screen block stays out of the caption, heard or still to play, and the server's offsets still fit", () => {
   const text = "On screen. <screen>\nbrew install python\n</screen>\nThen run it.";
   const blockEnd = text.indexOf("Then");
