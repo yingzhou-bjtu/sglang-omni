@@ -22,12 +22,20 @@ from sglang_omni.proto.streams import (
 
 
 class SpeechService(OpenAISpeechSynthesizer):
-    def __init__(self, *, prefetch_next: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        prefetch_next: bool = False,
+        min_cjk_clause_chars: int = 0,
+        first_cjk_clause_chars: int | None = None,
+    ) -> None:
         super().__init__(
             OpenAISpeechSynthesizerConfig(
                 base_url="http://speech.test/v1",
                 model="test-tts",
                 prefetch_next=prefetch_next,
+                min_cjk_clause_chars=min_cjk_clause_chars,
+                first_cjk_clause_chars=first_cjk_clause_chars,
             )
         )
         self.allow_tail = {
@@ -54,6 +62,10 @@ class SpeechService(OpenAISpeechSynthesizer):
 
 async def reply_deltas() -> AsyncIterator[TimedChunk]:
     yield text_chunk("First. Second. Third.", 1)
+
+
+async def cjk_reply_deltas() -> AsyncIterator[TimedChunk]:
+    yield text_chunk("从前啊，有只兔子在森林，后来。", 1)
 
 
 def audio(outputs: list[TimedChunk]) -> list[float]:
@@ -137,3 +149,19 @@ async def test_cancel_closes_the_current_and_warmed_requests():
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         await synthesizer.close()
+
+
+@pytest.mark.asyncio
+async def test_speech_spans_keep_the_short_cjk_opening():
+    synthesizer = SpeechService(min_cjk_clause_chars=6, first_cjk_clause_chars=3)
+    spans = []
+    try:
+        async for span in synthesizer.speech_spans(cjk_reply_deltas()):
+            spans.append(span)
+            if span.audio is not None:
+                await span.audio.aclose()
+            else:
+                pass
+    finally:
+        await synthesizer.close()
+    assert [span.text_end for span in spans] == [4, 12, 15]
