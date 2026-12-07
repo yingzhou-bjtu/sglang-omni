@@ -3618,6 +3618,8 @@ def test_profiles_cloning_vivian_send_its_transcript_and_drop_the_quiet_start(pr
         "qwen3-asr-qwen3.8-27b-vivian-tts-tool",
         "qwen3-asr-inkling-2-mini-vivian-tts-tool",
         "qwen3-asr-inkling-2-mini-vivian-tts-tool-one-gpu",
+        "qwen3-asr-inkling-2-mini-vivian-tts-tool-musetalk",
+        "qwen3-asr-inkling-2-mini-vivian-tts-tool-musetalk-one-gpu",
     ],
 )
 def test_speech_tool_profiles_prefill_history(profile):
