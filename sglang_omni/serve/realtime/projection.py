@@ -196,7 +196,7 @@ def project_output(
         else:
             content_name = "output_text"
         server_event: ServerEvent = dict(
-            type=f"response.{content_name}.{'done' if is_done else 'delta'}",
+            type=f'response.{content_name}.{"done" if is_done else "delta"}',
             response_id=event.response_id,
             item_id=event.item_id,
             output_index=0,
