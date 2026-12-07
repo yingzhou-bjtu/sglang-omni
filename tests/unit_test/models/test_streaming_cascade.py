@@ -69,6 +69,7 @@ from sglang_omni.proto.streams import (
     AUDIO,
     COMMIT,
     CONFIGURE,
+    HISTORY_PREFIX,
     INTERRUPT,
     MESSAGES,
     PCM16,
@@ -1386,7 +1387,7 @@ def test_profile_graph_turns_formats_and_ports():
     assert (text_only.output, text_only.hot_settings) == (None, hot_settings)
     chat = settings.node("llm")
     assert (chat.consumes, chat.required) == (
-        {MESSAGES, SESSION_CONTROL, SESSION_CONTROL_INTERNAL},
+        {MESSAGES, HISTORY_PREFIX, SESSION_CONTROL, SESSION_CONTROL_INTERNAL},
         {MESSAGES},
     )
     dialog_formats = {TRANSCRIPT_FORMAT, TEXT_DELTA, SESSION_CONTROL}
@@ -3609,6 +3610,133 @@ def test_profiles_cloning_vivian_send_its_transcript_and_drop_the_quiet_start(pr
         clones_vivian,
         clones_vivian,
     )
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        "qwen3-asr-qwen3.8-27b-vivian-tts-tool",
+        "qwen3-asr-inkling-2-mini-vivian-tts-tool",
+        "qwen3-asr-inkling-2-mini-vivian-tts-tool-one-gpu",
+    ],
+)
+def test_speech_tool_profiles_prefill_history(profile):
+    dialog = profile_config(profile).component_graph().node("dialog").component
+    assert dialog.prefill_history is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slow_prefill", [False, True])
+async def test_history_prefill_overlaps_transcription_and_never_owns_the_reply(
+    slow_prefill,
+):
+    """ASR must progress beside prefill, and the reply must read current instructions even if that prefill has not finished."""
+    asr_started = asyncio.Event()
+    prefill_started = asyncio.Event()
+    prefill_closed = asyncio.Event()
+    prompts = []
+
+    async def transcribe(request):
+        asr_started.set()
+        await asyncio.wait_for(prefill_started.wait(), timeout=2)
+        return httpx.Response(200, json={"text": "New question."})
+
+    async def chat(request):
+        body = json.loads(request.content)
+        prompts.append(body)
+        if not body["stream"]:
+            await asyncio.wait_for(asr_started.wait(), timeout=2)
+            prefill_started.set()
+            try:
+                if slow_prefill:
+                    await asyncio.Future()
+                else:
+                    return httpx.Response(200, json={"choices": []})
+            finally:
+                prefill_closed.set()
+        else:
+            return httpx.Response(
+                200,
+                text='data: {"choices":[{"delta":{"content":"New answer."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+            )
+
+    dialog = Dialog(DialogConfig(system_prompt="Before", prefill_history=True))
+    dialog.messages.extend(
+        [
+            ChatMessage(role="user", content="Earlier"),
+            ChatMessage(role="assistant", content="Heard."),
+        ]
+    )
+    generator = build({"kind": "openai_chat", **HTTP_SERVICE})
+    asr = build({"kind": "openai_transcription", **HTTP_SERVICE})
+    asr.client = httpx.AsyncClient(transport=httpx.MockTransport(transcribe))
+    generator.client = httpx.AsyncClient(transport=httpx.MockTransport(chat))
+    end = control_chunk(COMMIT)
+
+    async def inputs():
+        async with asyncio.TaskGroup() as group:
+            audio = TimedChunk(AUDIO, 0, 100, 0, QUIET, format=PCM16)
+            transcription = group.create_task(drain(asr, [audio, end]))
+            [prefix] = await drain(dialog, [end])
+            assert prefix.format == HISTORY_PREFIX and prefix.turn is None
+            yield prefix
+            [final] = await transcription
+            updated = Dialog(DialogConfig(system_prompt="After", prefill_history=True))
+            updated.adopt(dialog)
+            for chunk in await drain(updated, [final]):
+                yield chunk
+
+    try:
+        outputs = [chunk async for chunk in generator.run(inputs())]
+    finally:
+        await generator.close()
+    assert prefill_closed.is_set()
+    prefill, reply = prompts
+    assert prefill["max_tokens"] == prefill["min_tokens"] == 0
+    assert prefill["messages"][0] == {"role": "system", "content": "Before"}
+    assert prefill["messages"][-1] == {"role": "user", "content": ""}
+    assert reply["messages"][0] == {"role": "system", "content": "After"}
+    assert reply["messages"][1:-1] == prefill["messages"][1:-1]
+    assert reply["messages"][-1] == {"role": "user", "content": "New question."}
+    assert [
+        chunk.payload["text"] for chunk in outputs if chunk.format == TEXT_DELTA
+    ] == ["New answer."]
+    assert [chunk.turn for chunk in outputs if control_type(chunk) == TURN_DONE] == [1]
+
+
+@pytest.mark.asyncio
+async def test_history_prefill_failure_does_not_block_the_real_reply():
+    prefill_finished = asyncio.Event()
+
+    async def chat(request):
+        body = json.loads(request.content)
+        if not body["stream"]:
+            prefill_finished.set()
+            return httpx.Response(503, json={"error": "cache unavailable"})
+        return httpx.Response(
+            200,
+            text='data: {"choices":[{"delta":{"content":"Still answered."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        )
+
+    generator = build({"kind": "openai_chat", **HTTP_SERVICE})
+    generator.client = httpx.AsyncClient(transport=httpx.MockTransport(chat))
+    history = [ChatMessage(role="system", content="Prompt")]
+
+    async def inputs():
+        yield messages_chunk(history, None)
+        await prefill_finished.wait()
+        yield messages_chunk(
+            [*history, ChatMessage(role="user", content="Question")], 1
+        )
+
+    try:
+        outputs = [chunk async for chunk in generator.run(inputs())]
+    finally:
+        await generator.close()
+    assert [
+        chunk.payload["text"] for chunk in outputs if chunk.format == TEXT_DELTA
+    ] == ["Still answered."]
+    assert [chunk.turn for chunk in outputs if control_type(chunk) == TURN_DONE] == [1]
 
 
 @pytest.mark.parametrize(

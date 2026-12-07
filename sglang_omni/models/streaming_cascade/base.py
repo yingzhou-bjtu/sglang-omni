@@ -17,6 +17,7 @@ from sglang_omni.proto.session import TimedChunk
 from sglang_omni.proto.streams import (
     AUDIO,
     CONTROL,
+    HISTORY_PREFIX,
     INTERRUPT,
     MESSAGES,
     PCM16,
@@ -160,7 +161,7 @@ def text_chunk(
 
 def messages_chunk(
     messages: list[ChatMessage],
-    turn: int,
+    turn: int | None,
     language: str | None = None,
     tool_choice: str | None = None,
 ) -> TimedChunk:
@@ -177,7 +178,7 @@ def messages_chunk(
         0,
         0,
         payload,
-        format=MESSAGES,
+        format=HISTORY_PREFIX if turn is None else MESSAGES,
         turn=turn,
     )
 
@@ -210,7 +211,9 @@ def audio_bytes(chunk: TimedChunk) -> bytes:
 
 
 def messages_of(chunk: TimedChunk) -> list[ChatMessage]:
-    if chunk.format != MESSAGES or not isinstance(chunk.payload, dict):
+    if chunk.format not in (MESSAGES, HISTORY_PREFIX) or not isinstance(
+        chunk.payload, dict
+    ):
         raise ValueError("generator input must be messages chunks")
     else:
         return [ChatMessage.model_validate(item) for item in chunk.payload["messages"]]
