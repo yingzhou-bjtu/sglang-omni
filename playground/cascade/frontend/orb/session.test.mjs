@@ -49,6 +49,16 @@ test("audio underruns retain their reply and playback position", () => {
     { responseId: "resp_0", playedMs: 450 },
     { responseId: "resp_0", playedMs: 900 },
   ]);
+  assert.equal(session.playbackUnderrunCount, 2);
+});
+
+test("underrun metrics keep a bounded recent history", () => {
+  const { session } = openSession();
+  for (let playedMs = 0; playedMs < 101; playedMs++) session.underrun("resp_0", playedMs);
+  assert.equal(session.playbackUnderrunCount, 101);
+  assert.equal(session.playbackUnderruns.length, 100);
+  assert.equal(session.playbackUnderruns[0].playedMs, 1);
+  assert.equal(session.playbackUnderruns.at(-1).playedMs, 100);
 });
 
 test("a cut reply's caption stays where it stopped until the server reports what it kept", () => {
