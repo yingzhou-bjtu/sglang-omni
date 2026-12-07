@@ -84,6 +84,7 @@ from sglang_omni.proto.streams import (
     SESSION_CONTROL_INTERNAL,
     SPEECH_STARTED,
     SPEECH_STOPPED,
+    SPEECH_TEXT_COMPLETE,
     TEXT_DELTA,
     TRANSCRIPT_FORMAT,
     TRUNCATE,
