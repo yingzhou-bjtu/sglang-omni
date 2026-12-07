@@ -224,6 +224,7 @@ def project_output(
             content_index=0,
             text_end=event.text_end,
             audio_ms=event.audio_ms,
+            **({"aligned": True} if event.aligned else {}),
         )
     elif isinstance(event, ResponseScreen):
         return dict(
