@@ -60,6 +60,16 @@ class TTSTransport(httpx.AsyncBaseTransport):
         )
 
 
+class CountingPriority(SpeechPriority):
+    def __init__(self) -> None:
+        super().__init__(None, burst_s=0.01, llm_window_s=0.01)
+        self.calls: list[str] = []
+
+    async def control(self, path: str, payload: dict[str, str | bool]) -> bool:
+        self.calls.append(path)
+        return True
+
+
 def test_speech_forwards_body_and_controls_llm() -> None:
     tts = TTSTransport()
     llm = ControlTransport()
@@ -85,6 +95,9 @@ def test_speech_forwards_body_and_controls_llm() -> None:
         str(tts.requests[0].url) == "http://127.0.0.1:8001/v1/audio/speech?stream=true"
     )
     assert tts.requests[0].content == b'{"model":"tts","input":"hello","stream":true}'
+    assert tts.requests[0].headers.get_list("content-length") == [
+        str(len(tts.requests[0].content))
+    ]
     assert [path for path, _ in llm.calls] == [
         "/pause_generation",
         "/continue_generation",
@@ -178,6 +191,22 @@ async def test_cancel_during_pause_resumes_llm() -> None:
             with pytest.raises(asyncio.CancelledError):
                 await controller
     assert resumes == [{"torch_empty_cache": False}]
+
+
+@pytest.mark.asyncio
+async def test_one_priority_burst_is_granted_per_continuous_speech_period() -> None:
+    priority = CountingPriority()
+    controller = asyncio.create_task(priority.run())
+    try:
+        with priority.speech():
+            await asyncio.sleep(0.06)
+        with priority.speech():
+            await asyncio.sleep(0.03)
+    finally:
+        priority.stop()
+        await controller
+    assert priority.calls.count("/pause_generation") == 2
+    assert priority.calls.count("/continue_generation") >= 2
 
 
 def test_proxy_rejects_non_loopback_origins() -> None:

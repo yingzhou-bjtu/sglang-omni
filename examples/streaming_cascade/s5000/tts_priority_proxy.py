@@ -26,6 +26,7 @@ RESUME_ATTEMPTS = 3
 HOP_HEADERS = frozenset(
     {
         b"connection",
+        b"content-length",
         b"keep-alive",
         b"proxy-authenticate",
         b"proxy-authorization",
@@ -64,9 +65,15 @@ class SpeechPriority:
         self.stopping = False
         self.changed = asyncio.Event()
         self.may_be_paused = False
+        self.speech_epoch = 0
+        self.priority_epoch = -1
 
     @contextmanager
     def speech(self) -> Iterator[None]:
+        if self.active == 0:
+            self.speech_epoch += 1
+        else:
+            pass
         self.active += 1
         self.changed.set()
         try:
@@ -107,6 +114,13 @@ class SpeechPriority:
                     continue
                 else:
                     pass
+                if self.priority_epoch == self.speech_epoch:
+                    self.changed.clear()
+                    await self.changed.wait()
+                    continue
+                else:
+                    pass
+                self.priority_epoch = self.speech_epoch
                 self.may_be_paused = True
                 if await self.control("/pause_generation", {"mode": "in_place"}):
                     deadline = loop.time() + self.burst_s
