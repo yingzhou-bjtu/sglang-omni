@@ -119,6 +119,7 @@ export class DuplexSession {
     this.transcript = "";
     this.lastLatencyMs = null;
     this.errors = [];
+    this.playbackUnderruns = [];
     this.drained = null;
     this.closeReason = null;
     // Per response: its text, item, the server's sglang.response.progress points and how much of its audio has played.
@@ -201,6 +202,11 @@ export class DuplexSession {
       }
     }
     this.emit("played", responseId);
+  }
+
+  underrun(responseId, playedMs) {
+    this.playbackUnderruns.push({ responseId, playedMs });
+    this.emit("underrun", responseId);
   }
 
   // note (Haoling Pu): only a turn-based server stops its open reply on response.cancel; the player's truncate then cuts its history.
