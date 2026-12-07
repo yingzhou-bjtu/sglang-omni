@@ -332,6 +332,22 @@ python -m benchmarks.tts_serving.speech_sample \
 Repeat with the second endpoint, model and output path. Keep the reference
 input identical when comparing listening quality or latency.
 
+### Validated S5000 comparison
+
+On one 80 GiB S5000 with MUSA 5.3.0, four sequential samples per model used
+the same text and reference recording:
+
+| Model | First PCM | Real-time factor |
+| --- | --- | --- |
+| Qwen3-TTS 1.7B Base | 0.486 s +/- 0.010 s | 0.26 +/- 0.02 |
+| FishAudio Drama 3 | 1.552 s +/- 0.363 s | 0.43 +/- 0.02 |
+
+Both WAV files were non-silent and the same lengths can be auditioned side by
+side. These are four sequential samples, not a load test or a percentile
+comparison. Qwen3-TTS started sooner and synthesized faster in this sample, so
+the default cascade keeps Qwen3-TTS. Drama 3 stays available for voice-quality
+review and future paired tests.
+
 ## Results
 
 The output directory contains:
