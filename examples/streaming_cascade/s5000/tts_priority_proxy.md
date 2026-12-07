@@ -9,6 +9,12 @@ first audio burst, then resumes chat decoding. Further speech requests in that
 same active period do not pause the LLM again. A later speech period after all
 speech requests drain gets one fresh priority burst.
 
+On SGLang versions that protect `/pause_generation` and `/continue_generation`,
+set `SGLANG_ADMIN_API_KEY` in the dedicated LLM and proxy environments before
+starting them. The proxy sends that credential only to its loopback LLM control
+origin, never to TTS. A successful speech response by itself does not prove
+priority was applied: check that both control endpoints accepted the request.
+
 ```bash
 python examples/streaming_cascade/s5000/tts_priority_proxy.py \
     --port 8006 \

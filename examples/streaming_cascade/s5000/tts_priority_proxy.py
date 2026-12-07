@@ -6,6 +6,7 @@ import asyncio
 import ipaddress
 import logging
 import math
+import os
 from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 
@@ -90,6 +91,11 @@ class SpeechPriority:
         try:
             async with asyncio.timeout(CONTROL_TIMEOUT_SECONDS):
                 response = await self.llm.post(path, json=payload)
+                if path == "/pause_generation" and response.status_code in (401, 403):
+                    # Authentication was rejected before the scheduler could pause.
+                    self.may_be_paused = False
+                else:
+                    pass
                 response.raise_for_status()
         except (httpx.HTTPError, TimeoutError) as error:
             logger.warning("LLM control %s failed: %s", path, error)
@@ -267,6 +273,7 @@ def create_app(
     async def lifespan(
         _application: Starlette,
     ) -> AsyncIterator[dict[str, httpx.AsyncClient | SpeechPriority]]:
+        key = os.environ.get("SGLANG_ADMIN_API_KEY")
         async with (
             httpx.AsyncClient(
                 base_url=speech_origin,
@@ -276,6 +283,7 @@ def create_app(
             ) as tts,
             httpx.AsyncClient(
                 base_url=llm_origin,
+                headers={"Authorization": f"Bearer {key}"} if key else {},
                 timeout=CONTROL_TIMEOUT_SECONDS,
                 trust_env=False,
                 transport=llm_transport,

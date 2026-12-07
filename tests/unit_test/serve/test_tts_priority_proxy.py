@@ -70,16 +70,24 @@ class CountingPriority(SpeechPriority):
         return True
 
 
-def test_speech_forwards_body_and_controls_llm() -> None:
+def test_speech_forwards_body_and_controls_llm(monkeypatch) -> None:
     tts = TTSTransport()
     llm = ControlTransport()
+    monkeypatch.setenv("SGLANG_ADMIN_API_KEY", "test-control-only")
+    control_headers = []
+
+    def respond(request):
+        control_headers.append(request.headers.get("authorization"))
+        llm.calls.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200)
+
     app = create_app(
         "http://127.0.0.1:8001",
         "http://127.0.0.1:8002",
         burst_s=0.01,
         llm_window_s=0.001,
         tts_transport=tts,
-        llm_transport=llm,
+        llm_transport=httpx.MockTransport(respond),
     )
     with TestClient(app) as client:
         response = client.post(
@@ -104,6 +112,31 @@ def test_speech_forwards_body_and_controls_llm() -> None:
     ]
     assert llm.calls[0][1] == {"mode": "in_place"}
     assert llm.calls[1][1] == {"torch_empty_cache": False}
+    assert control_headers == ["Bearer test-control-only"] * 2
+    assert all("authorization" not in request.headers for request in tts.requests)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403])
+async def test_rejected_pause_does_not_try_to_resume(status):
+    calls = []
+    rejected = asyncio.Event()
+
+    def reject(request):
+        calls.append(request.url.path)
+        rejected.set()
+        return httpx.Response(status)
+
+    async with httpx.AsyncClient(
+        base_url="http://127.0.0.1:8002", transport=httpx.MockTransport(reject)
+    ) as llm:
+        priority = SpeechPriority(llm, burst_s=0.01, llm_window_s=0.001)
+        with priority.speech():
+            controller = asyncio.create_task(priority.run())
+            await asyncio.wait_for(rejected.wait(), timeout=1)
+            priority.stop()
+            await asyncio.wait_for(controller, timeout=1)
+        assert calls == ["/pause_generation"]
 
 
 def test_proxy_preserves_tts_error_status() -> None:
