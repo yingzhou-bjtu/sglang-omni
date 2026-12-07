@@ -1456,6 +1456,16 @@ def test_speech_tool_profiles_use_a_shorter_opening_cjk_clause(profile):
     assert (tts.min_cjk_clause_chars, tts.first_cjk_clause_chars) == (6, 3)
 
 
+def test_the_one_gpu_speech_tool_profile_prefetches_the_next_span():
+    tts = (
+        profile_config("qwen3-asr-inkling-2-mini-vivian-tts-tool-one-gpu")
+        .component_graph()
+        .node("tts")
+        .component
+    )
+    assert tts.prefetch_next is True
+
+
 def test_a_stage_group_s_plugin_ports_join_the_graph_and_the_session_once_published(
     monkeypatch,
 ):
