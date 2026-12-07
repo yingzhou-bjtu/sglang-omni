@@ -128,7 +128,9 @@ class OpenAISpeechSynthesizerConfig(ComponentConfig):
     the language model names a style with a tag such as [calm].
     skip_screen_blocks leaves out of every request what the reply writes
     between <screen> and </screen>, a block still open included, and a
-    stray </screen>.
+    stray </screen>. min_cjk_clause_chars delays a Chinese cut until that
+    many Han characters precede a stable clause boundary.
+    first_cjk_clause_chars overrides that minimum for the opening span only.
     """
 
     kind: Literal["openai_speech"] = "openai_speech"
@@ -141,6 +143,8 @@ class OpenAISpeechSynthesizerConfig(ComponentConfig):
     language: str = ""
     supported_languages: tuple[str, ...] = QWEN3_TTS_LANGUAGES
     max_sentence_words: int = Field(default=24, gt=0)
+    min_cjk_clause_chars: int = Field(default=0, ge=0)
+    first_cjk_clause_chars: int | None = Field(default=None, ge=0)
     drop_quiet_start: bool = False
     sentence_pause_ms: float = Field(default=0, ge=0)
     skip_screen_blocks: bool = False
@@ -465,7 +469,10 @@ class OpenAISpeechSynthesizer(TurnSpeaker):
         follows_sentence_end = True
         delta_styles: list[tuple[int, str | None]] = []
         async for span, ends_sentence in sentences(
-            self.follow_deltas(deltas, delta_styles), self.config.max_sentence_words
+            self.follow_deltas(deltas, delta_styles),
+            self.config.max_sentence_words,
+            min_cjk_clause_chars=self.config.min_cjk_clause_chars,
+            first_cjk_clause_chars=self.config.first_cjk_clause_chars,
         ):
             reply_text += span
             if self.config.skip_screen_blocks:

@@ -32,6 +32,7 @@ from sglang_omni.models.streaming_cascade.base import (
     messages_of,
     sentence_end,
     sentences,
+    speech_span_end,
     text_chunk,
     transcript_chunk,
 )
@@ -228,6 +229,34 @@ async def test_sentences_keep_the_reply_spacing_and_split_cjk_without_spaces():
     spans = [span async for span, _ in sentences(stream(), max_words=24)]
     assert spans == ["One two.", "\nThree four.", " 五六。", "七八。"]
     assert "".join(spans) == REPLY
+
+
+def test_cjk_speech_prefers_a_stable_clause_boundary_after_enough_han_characters():
+    clause = "从前有一只小兔子，"
+    assert speech_span_end(clause, 10, min_cjk_clause_chars=6) is None
+    assert speech_span_end(clause + "住在森林里。", 10, min_cjk_clause_chars=6) == len(
+        clause
+    )
+    assert (
+        speech_span_end("从前，后来才有一只小兔子", 10, min_cjk_clause_chars=6) is None
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_shorter_cjk_clause_applies_to_the_opening_span_only():
+    async def stream():
+        yield text_chunk("从前啊，有只兔子，在森林里遇见小狗。", 1)
+
+    spans = [
+        span
+        async for span, _ in sentences(
+            stream(),
+            max_words=24,
+            min_cjk_clause_chars=6,
+            first_cjk_clause_chars=3,
+        )
+    ]
+    assert spans == ["从前啊，", "有只兔子，在森林里遇见小狗。"]
 
 
 @pytest.mark.asyncio
@@ -1392,6 +1421,19 @@ def test_profile_graph_turns_formats_and_ports():
     )
     dialog_formats = {TRANSCRIPT_FORMAT, TEXT_DELTA, SESSION_CONTROL}
     assert settings.node("dialog").required == dialog_formats
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        "qwen3-asr-qwen3.8-27b-vivian-tts-tool",
+        "qwen3-asr-inkling-2-mini-vivian-tts-tool",
+        "qwen3-asr-inkling-2-mini-vivian-tts-tool-one-gpu",
+    ],
+)
+def test_speech_tool_profiles_use_a_shorter_opening_cjk_clause(profile):
+    tts = profile_config(profile).component_graph().node("tts").component
+    assert (tts.min_cjk_clause_chars, tts.first_cjk_clause_chars) == (6, 3)
 
 
 def test_a_stage_group_s_plugin_ports_join_the_graph_and_the_session_once_published(
