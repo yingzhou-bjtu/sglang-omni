@@ -260,6 +260,25 @@ async def test_a_shorter_cjk_clause_applies_to_the_opening_span_only():
 
 
 @pytest.mark.asyncio
+async def test_completed_tool_text_releases_the_short_cjk_opening_immediately():
+    async def stream():
+        chunk = text_chunk("从前啊，有只兔子", 1)
+        chunk.payload[SPEECH_TEXT_COMPLETE] = True
+        yield chunk
+
+    spans = [
+        span
+        async for span, _ in sentences(
+            stream(),
+            max_words=24,
+            min_cjk_clause_chars=6,
+            first_cjk_clause_chars=3,
+        )
+    ]
+    assert spans == ["从前啊，", "有只兔子"]
+
+
+@pytest.mark.asyncio
 async def test_sentences_say_which_spans_end_their_sentence():
     """A span cut by max_words does not end its sentence, also in the reply's last sentence, which is cut only once the reply is complete."""
 

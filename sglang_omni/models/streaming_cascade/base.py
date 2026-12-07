@@ -487,14 +487,18 @@ async def sentences(
         else:
             pending += str(chunk.payload["text"])
         is_complete = chunk.payload.get(SPEECH_TEXT_COMPLETE) is True
-        while pending and (
-            end := speech_span_end(
-                pending,
-                max_words,
-                min_cjk_clause_chars=clause_chars,
-                is_complete=is_complete,
+        while (
+            pending
+            and (
+                end := speech_span_end(
+                    pending,
+                    max_words,
+                    min_cjk_clause_chars=clause_chars,
+                    is_complete=is_complete,
+                )
             )
-        ) is not None:
+            is not None
+        ):
             yield pending[:end], end == first_sentence_end(pending, is_complete)
             pending = pending[end:]
             clause_chars = min_cjk_clause_chars
