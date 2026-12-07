@@ -3,9 +3,11 @@
 ## TTS priority proxy
 
 `tts_priority_proxy.py` sits in front of a loopback TTS service and a dedicated
-loopback SGLang server. While a speech request is active, it pauses generation
-in place for at most 1.25 seconds, lets TTS produce its first audio burst, then
-resumes chat decoding for a 0.25 second window before the next burst.
+loopback SGLang server. The first speech request in each continuous speech
+period pauses generation in place for at most 1.25 seconds, lets TTS produce its
+first audio burst, then resumes chat decoding. Further speech requests in that
+same active period do not pause the LLM again. A later speech period after all
+speech requests drain gets one fresh priority burst.
 
 ```bash
 python examples/streaming_cascade/s5000/tts_priority_proxy.py \
