@@ -4,6 +4,8 @@ The profile generator adapts the upstream speech and speech-tool examples to
 local snapshots on a single MUSA GPU. Run the commands from the repository
 root in a MUSA environment with compatible SGLang, Torch and Omni dependencies.
 
+Both `speech` and `tool` configure Qwen chat. Changing `--chat-model-name` does not switch to Inkling's parser or runtime. To serve Inkling, use `inkling_chat_service.sh` with the [Inkling MUSA setup](inkling_musa/README.md).
+
 ```bash
 python examples/streaming_cascade/s5000/render_profile.py speech \
   --thinking --chat-model-name Qwen/Qwen3-8B --chat-port 8008 \
