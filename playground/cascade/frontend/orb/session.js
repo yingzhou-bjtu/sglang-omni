@@ -120,6 +120,7 @@ export class DuplexSession {
     this.lastLatencyMs = null;
     this.errors = [];
     this.playbackUnderruns = [];
+    this.playbackUnderrunCount = 0;
     this.drained = null;
     this.closeReason = null;
     // Per response: its text, item, the server's sglang.response.progress points and how much of its audio has played.
@@ -205,6 +206,8 @@ export class DuplexSession {
   }
 
   underrun(responseId, playedMs) {
+    this.playbackUnderrunCount += 1;
+    if (this.playbackUnderruns.length === 100) this.playbackUnderruns.shift();
     this.playbackUnderruns.push({ responseId, playedMs });
     this.emit("underrun", responseId);
   }
