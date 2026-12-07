@@ -225,6 +225,12 @@ class OpenAIChatGenerator(Replier):
         self, messages: list[ChatMessage], tool_choice: str | None
     ) -> None:
         # A trailing empty user keeps the prior roles and tool template identical to the real request.
+        # The assistant's tool opening follows the *real* transcript. Decoding
+        # zero tokens inside that opening would give the parser incomplete JSON.
+        if tool_choice == "required" and self.config.required_call_opening:
+            tool_choice = "auto"
+        else:
+            pass
         body = self.request_body([*messages, ChatMessage(role="user")], tool_choice)
         body.update(stream=False, max_tokens=0, min_tokens=0)
         body.pop("max_completion_tokens", None)

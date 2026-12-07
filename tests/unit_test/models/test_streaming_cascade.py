@@ -3780,6 +3780,43 @@ async def test_history_prefill_overlaps_transcription_and_never_owns_the_reply(
 
 
 @pytest.mark.asyncio
+async def test_history_prefill_does_not_continue_a_tool_call():
+    sent = []
+
+    async def chat(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": []})
+
+    opening = '{"name":"tts_start","args":{"text":"'
+    generator = build(
+        {
+            "kind": "openai_chat",
+            **HTTP_SERVICE,
+            "tools": [{"name": "tts_start"}],
+            "required_call_opening": opening,
+        }
+    )
+    history = [ChatMessage(role="system", content="Only speak the answer.")]
+    generator.client = httpx.AsyncClient(transport=httpx.MockTransport(chat))
+    try:
+        await generator.prefill_history(history, "required")
+        reply = generator.request_body(
+            [*history, ChatMessage(role="user", content="What time is it?")],
+            "required",
+        )
+    finally:
+        await generator.close()
+    [warm] = sent
+    assert warm["messages"][-1] == {"role": "user", "content": ""}
+    assert "continue_final_message" not in warm
+    assert warm["max_tokens"] == 0 and not warm["stream"]
+    assert warm["tools"] == reply["tools"]
+    assert warm["tool_choice"] == reply["tool_choice"] == "auto"
+    assert reply["continue_final_message"]
+    assert reply["messages"][-1] == {"role": "assistant", "content": opening}
+
+
+@pytest.mark.asyncio
 async def test_history_prefill_failure_does_not_block_the_real_reply():
     prefill_finished = asyncio.Event()
 
