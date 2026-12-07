@@ -1401,7 +1401,9 @@ Send 16 kHz mono PCM16 audio at real-time pace as `{"type": "input_audio_buffer.
 | `conversation.item.input_audio_transcription.delta`, `.completed` | Partial and final transcript of what you said. |
 | `response.created` | A reply begins. |
 | `response.output_text.delta`, `response.output_audio.delta` | Reply text and reply audio, base64 PCM16 at 24 kHz mono. In a profile whose `openai_speech` nodes that publish audio set `skip_screen_blocks`, which `/v1/realtime/capabilities` and `session.updated` report as `skips_screen_blocks`, text between `<screen>` and `</screen>` is for the screen: the reply audio never says it, also when the text arrives as `response.output_audio_transcript.delta` for a session with audio output only. |
-| `sglang.response.progress` | In a profile that publishes its aligner's `session`: `text_end`, the length of the reply text whose audio has been produced, and `audio_ms`, where that audio ends in the reply's audio, so a client can mark the text as it plays. |
+| `sglang.response.progress` | In a profile that publishes its aligner's `session`: `text_end`, the length of the reply text whose audio has been produced, and `audio_ms`, where that audio ends in the reply's audio, so a client can mark the text as it plays. A forced-alignment boundary also carries `aligned: true`. |
+
+The browser does not interpolate a caption through a stretch whose end is marked `aligned: true`. It keeps the previous boundary until playback reaches the forced anchor, then updates to that anchor. A late forced boundary can therefore replace an earlier span estimate without marking text before the word that was actually heard.
 | `sglang.response.heard` | After a `conversation.item.truncate`, in a profile that publishes its dialog's `session`: `text_end`, the length of the cut reply's text the history keeps, sent again whenever the cut moves, so a client can show what the history kept. |
 | `response.done` | The reply is complete; `response.status_details.reason` is `stop`, `empty_turn` when the utterance had no words, or `interrupted` when you spoke over it. |
 | `error` | The request or the session failed. |

@@ -292,13 +292,13 @@ async def test_reply_progress_maps_to_the_open_response_of_its_turn():
     await h.open()
     h.client.control(TURN_STARTED, turn=3)
     h.client.emit(TEXT, TEXT_DELTA, {"text": "One, two."}, turn=3)
-    h.client.control(REPLY_PROGRESS, turn=3, text_end=4, audio_ms=500.0)
+    h.client.control(REPLY_PROGRESS, turn=3, text_end=4, audio_ms=500.0, aligned=True)
     h.client.control(REPLY_PROGRESS, turn=2, text_end=9, audio_ms=900.0)
     h.client.control(TURN_DONE, turn=3)
     h.client.control(REPLY_PROGRESS, turn=3, text_end=9, audio_ms=1000.0)
     await settle()
     assert [event for event in h.published if isinstance(event, ResponseProgress)] == [
-        ResponseProgress("resp_0", "item_0", 4, 500.0)
+        ResponseProgress("resp_0", "item_0", 4, 500.0, aligned=True)
     ]
     await h.bridge.close()
 
